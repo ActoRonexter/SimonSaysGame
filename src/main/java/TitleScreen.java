@@ -10,7 +10,7 @@ public class TitleScreen {
 
 
     }
-    private List<String[]> loadIdleFrames(String Folder){
+    private List<String[]> loadIdleFrames(String Folder) {
 
 
     }
