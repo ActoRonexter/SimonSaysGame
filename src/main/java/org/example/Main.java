@@ -4,6 +4,7 @@ import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 import java.util.prefs.Preferences;
 
 public class Main {
@@ -43,14 +44,18 @@ class GamePanel extends JPanel {
     };
 
     private final List<Integer> sequence = new ArrayList<>();
-    private final java.util.Random random =
-            new java.util.Random();
+    private final Random random =
+            new Random();
 
     private final Preferences preferences =
             Preferences.userNodeForPackage(GamePanel.class);
 
     private final Timer actionTimer;
+    private final Timer flashTimer;
 
+
+    private final boolean[] held = new boolean[ACTIONS.length];
+    private int pressedAction = -1;
     private int state = START_SCREEN;
     private int lives = 3;
     private int round = 1;
@@ -72,19 +77,28 @@ class GamePanel extends JPanel {
         setFocusable(true);
 
         bestScore = preferences.getInt("bestScore", 0);
-
         actionTimer = new Timer(500, e -> advanceSequence());
         actionTimer.setRepeats(false);
+
+        flashTimer = new Timer(160, e -> {
+            pressedAction = -1;
+            repaint();
+        });
+        flashTimer.setRepeats(false);
 
         setupKeys();
     }
 
     private void setupKeys() {
-        bindKey("W", "up", 0);
-        bindKey("S", "down", 1);
-        bindKey("A", "left", 2);
-        bindKey("D", "right", 3);
-        bindKey("SPACE", "space", 4);
+        bindKey("W", 0);
+        bindKey("UP", 0);
+        bindKey("S", 1);
+        bindKey("DOWN", 1);
+        bindKey("A", 2);
+        bindKey("LEFT", 2);
+        bindKey("D", 3);
+        bindKey("RIGHT", 3);
+        bindKey("SPACE", 4);
 
         getInputMap(WHEN_IN_FOCUSED_WINDOW)
                 .put(KeyStroke.getKeyStroke("ENTER"), "enter");
@@ -99,18 +113,41 @@ class GamePanel extends JPanel {
         });
     }
 
-    private void bindKey(String key, String name, int action) {
-        getInputMap(WHEN_IN_FOCUSED_WINDOW)
-                .put(KeyStroke.getKeyStroke(key), name);
+    private void bindKey(String key, int action) {
+        String pressName = "press-" + key;
+        String releaseName = "release-" + key;
 
-        getActionMap().put(name, new AbstractAction() {
+        InputMap inputs = getInputMap(WHEN_IN_FOCUSED_WINDOW);
+        inputs.put(KeyStroke.getKeyStroke("pressed " + key), pressName);
+        inputs.put(KeyStroke.getKeyStroke("released " + key), releaseName);
+
+        getActionMap().put(pressName, new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
+                if (held[action]) {
+                    return;
+                }
+                held[action] = true;
+
                 if (state == YOUR_TURN) {
+                    pressedAction = action;
+                    flashTimer.restart();
                     acceptPlayerAction(action);
                 }
             }
         });
+
+        getActionMap().put(releaseName, new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                held[action] = false;
+            }
+        });
+    }
+
+    private void updateSpeed() {
+        animationSpeed = Math.max(180, 520 - (round - 1) * 35);
+        pauseLength = Math.max(70, 260 - (round - 1) * 18);
     }
 
     private void startGame() {
@@ -142,13 +179,7 @@ class GamePanel extends JPanel {
 
         message = "WATCH THE SEQUENCE";
 
-        animationSpeed = Math.max(
-                180, 520 - (round - 1) * 35
-        );
-
-        pauseLength = Math.max(
-                70, 260 - (round - 1) * 18
-        );
+        updateSpeed();
 
         repaint();
 
@@ -165,9 +196,7 @@ class GamePanel extends JPanel {
         if (activeAction == -1) {
 
             if (sequenceIndex >= sequence.size()) {
-                state = YOUR_TURN;
-                message = "YOUR TURN - REPEAT THE SEQUENCE";
-                repaint();
+                beginPlayerTurn();
                 return;
             }
 
@@ -183,11 +212,37 @@ class GamePanel extends JPanel {
             activeAction = -1;
             sequenceIndex++;
 
+            if (sequenceIndex >= sequence.size()) {
+                beginPlayerTurn();
+                return;
+            }
+
             repaint();
 
             actionTimer.setInitialDelay(pauseLength);
             actionTimer.setDelay(pauseLength);
             actionTimer.start();
+        }
+    }
+
+    private void beginPlayerTurn() {
+        state = YOUR_TURN;
+        playerIndex = 0;
+        message = "YOUR TURN - REPEAT THE SEQUENCE";
+        repaint();
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        Window window = SwingUtilities.getWindowAncestor(this);
+        if (window != null) {
+            window.addWindowFocusListener(new java.awt.event.WindowAdapter() {
+                @Override
+                public void windowLostFocus(java.awt.event.WindowEvent e) {
+                    java.util.Arrays.fill(held, false);
+                }
+            });
         }
     }
 
@@ -212,6 +267,7 @@ class GamePanel extends JPanel {
 
                 round++;
                 addNextAction();
+                updateSpeed();
 
                 message = "CORRECT! GET READY...";
 
@@ -239,7 +295,6 @@ class GamePanel extends JPanel {
                 message = "GAME OVER";
 
             } else {
-
                 state = SHOW_SEQUENCE;
 
                 activeAction = -1;
@@ -267,11 +322,11 @@ class GamePanel extends JPanel {
                 RenderingHints.KEY_ANTIALIASING,
                 RenderingHints.VALUE_ANTIALIAS_ON
         );
-
         drawTopBar(g);
         drawTitle(g);
         drawControls(g);
         drawMessage(g);
+
 
         if (state == START_SCREEN) {
             drawStartScreen(g);
@@ -321,11 +376,14 @@ class GamePanel extends JPanel {
     }
 
     private void drawControls(Graphics2D g) {
+
+
+
         int[][] positions = {
-                {345, 205},
-                {345, 365},
-                {185, 285},
-                {505, 285},
+                {345, 185},
+                {345, 385},
+                {210, 285},
+                {480, 285},
                 {345, 285}
         };
 
@@ -333,7 +391,7 @@ class GamePanel extends JPanel {
 
         for (int i = 0; i < positions.length; i++) {
 
-            boolean lit = activeAction == i;
+            boolean lit = activeAction == i || pressedAction == i;
             Color base = COLORS[i];
 
             g.setColor(
@@ -375,10 +433,10 @@ class GamePanel extends JPanel {
                 g.setStroke(new BasicStroke(5));
 
                 g.drawRoundRect(
-                        positions[i][0] - 4,
-                        positions[i][1] - 4,
-                        133,
-                        98,
+                        positions[i][0] - 2,
+                        positions[i][1] - 2,
+                        129,
+                        94,
                         24,
                         24
                 );
